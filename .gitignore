@@ -1,0 +1,10 @@
+venv/
+WebDriverAgent/
+debug_screenshots/
+__pycache__/
+.env
+*.pyc
+*.pyo
+.DS_Store
+*.mp4
+*.mov

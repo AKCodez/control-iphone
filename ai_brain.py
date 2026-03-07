@@ -2,43 +2,81 @@
 
 import json
 import os
+import re
 
 import anthropic
 
-SYSTEM_PROMPT = """You are an AI agent controlling a real iPhone. You see screenshots of the phone and decide what action to take next.
+SYSTEM_PROMPT = """You control a real iPhone (Face ID, no home button). You see a screenshot and decide the next action.
 
-You must respond with a JSON object containing:
-- "thinking": Brief reasoning about what you see and what to do next (string)
-- "action": One of the supported actions (object)
-- "done": Whether the goal has been achieved (boolean)
+CRITICAL COORDINATE RULES:
+- Screen size is given as WxH in LOGICAL POINTS (e.g. 440x956)
+- ALL x values MUST be between 0 and W (e.g. 0-440)
+- ALL y values MUST be between 0 and H (e.g. 0-956)
+- NEVER output coordinates larger than the screen size
+- The screenshot image may be higher resolution but coordinates are ALWAYS in logical points
+- Example: on 440x956 screen, center is (220, 478), bottom-right is (440, 956)
+- ALWAYS tap the DEAD CENTER of a button/icon/element — never the edge
+- Bottom tab bars are usually around y:900-920, NOT at the very bottom edge (y:950+)
+- Leave 20-30pt margin from screen edges when tapping UI elements
 
-Supported actions:
-1. {"type": "tap", "x": <int>, "y": <int>} - Tap at screen coordinates
-2. {"type": "double_tap", "x": <int>, "y": <int>} - Double tap
-3. {"type": "long_press", "x": <int>, "y": <int>, "duration": <float>} - Long press (default 1s)
-4. {"type": "swipe", "from_x": <int>, "from_y": <int>, "to_x": <int>, "to_y": <int>} - Swipe gesture
-5. {"type": "type_text", "text": "<string>"} - Type text (tap the input field first)
-6. {"type": "scroll_down"} - Scroll down
-7. {"type": "scroll_up"} - Scroll up
-8. {"type": "go_home"} - Press home button
-9. {"type": "launch_app", "bundle_id": "<string>"} - Launch an app by bundle ID
-10. {"type": "wait", "seconds": <float>} - Wait for something to load
-11. {"type": "press_button", "name": "<home|volumeUp|volumeDown>"} - Press physical button
+Respond with ONLY a JSON object:
+{"thinking": "<1 short sentence>", "action": {<action>}, "done": <bool>}
 
-Common bundle IDs:
-- Safari: com.apple.mobilesafari
-- Settings: com.apple.Preferences
-- Messages: com.apple.MobileSMS
-- Photos: com.apple.mobileslideshow
-- Camera: com.apple.camera
-- Maps: com.apple.Maps
-- Mail: com.apple.mobilemail
-- Notes: com.apple.mobilenotes
-- Calendar: com.apple.mobilecal
-- Clock: com.apple.mobiletimer
-- App Store: com.apple.AppStore
+TOUCH:
+- {"type": "tap", "x": <int>, "y": <int>}
+- {"type": "double_tap", "x": <int>, "y": <int>}
+- {"type": "long_press", "x": <int>, "y": <int>, "duration": <float>}
+- {"type": "swipe", "from_x": <int>, "from_y": <int>, "to_x": <int>, "to_y": <int>}
+- {"type": "drag", "from_x": <int>, "from_y": <int>, "to_x": <int>, "to_y": <int>}
+- {"type": "pinch_zoom_in"} / {"type": "pinch_zoom_out"}
 
-Respond ONLY with valid JSON. No markdown, no code fences."""
+KEYBOARD:
+- {"type": "type_text", "text": "<string>"} — types with human-like speed
+- {"type": "press_key", "key": "<return|delete|tab>"} — single key press
+- {"type": "clear_text"} — delete all text in focused field
+- {"type": "dismiss_keyboard"} — tap above keyboard to close it
+
+SCROLL:
+- {"type": "scroll_down"} / {"type": "scroll_up"}
+- {"type": "scroll_left"} / {"type": "scroll_right"}
+
+NAVIGATION (Face ID gestures):
+- {"type": "go_home"} — swipe up from bottom
+- {"type": "go_back"} — swipe from left edge
+- {"type": "app_switcher"} — swipe up and pause (multitasking)
+- {"type": "switch_app"} — swipe along bottom edge (quick app switch)
+- {"type": "notification_center"} — swipe down from top-left
+- {"type": "control_center"} — swipe down from top-right
+- {"type": "spotlight"} — pull down from home screen to search
+
+APPS:
+- {"type": "launch_app", "bundle_id": "<string>"}
+- {"type": "terminate_app", "bundle_id": "<string>"}
+
+ALERTS:
+- {"type": "accept_alert"} — tap OK/Allow on system popup
+- {"type": "dismiss_alert"} — tap Cancel/Dismiss on system popup
+
+HARDWARE:
+- {"type": "volume_up"} / {"type": "volume_down"}
+- {"type": "lock"} / {"type": "unlock"}
+- {"type": "press_button", "name": "<home|volumeup|volumedown|action|camera>"}
+
+OTHER:
+- {"type": "wait", "seconds": <float>}
+
+Bundle IDs: Safari=com.apple.mobilesafari, Settings=com.apple.Preferences, Messages=com.apple.MobileSMS, Photos=com.apple.mobileslideshow, Camera=com.apple.camera, Maps=com.apple.Maps, Mail=com.apple.mobilemail, Notes=com.apple.mobilenotes, Calendar=com.apple.mobilecal, Clock=com.apple.mobiletimer, AppStore=com.apple.AppStore, Phone=com.apple.mobilephone, Contacts=com.apple.MobileAddressBook, Music=com.apple.Music, Weather=com.apple.weather, Reminders=com.apple.reminders, Files=com.apple.DocumentsApp, Wallet=com.apple.Passbook, Health=com.apple.Health, YouTube=com.google.ios.youtube, Instagram=com.burbn.instagram, WhatsApp=net.whatsapp.WhatsApp, Telegram=ph.telegra.Telegraph, Spotify=com.spotify.client, Google=com.google.GoogleMobile, Chrome=com.google.chrome.ios, Tinder=com.cardify.tinder, Hinge=co.hinge.app, Bumble=com.mosaic.bumble
+
+Rules:
+- For known apps, use launch_app with the correct bundle_id instead of tapping icons
+- After typing in a search field, use press_key "return" to submit
+- If a system alert appears (permissions, etc), use accept_alert or dismiss_alert
+- If a paywall/subscription popup appears, try: (1) tap X button in corner, (2) go_back gesture, (3) go_home and relaunch the app
+- Be efficient: take the shortest path to the goal
+- Be PRECISE with taps — carefully identify the exact center of the element you want to tap. If there are multiple buttons close together, make sure you tap the RIGHT one
+- NEVER set "done": true after issuing an action. Only set "done": true when the CURRENT screenshot already shows the goal is complete. You must SEE the result before declaring done.
+
+JSON only. No markdown. No fences."""
 
 
 class AIBrain:
@@ -70,7 +108,7 @@ class AIBrain:
 
         response = self.client.messages.create(
             model=self.model,
-            max_tokens=1024,
+            max_tokens=256,
             system=SYSTEM_PROMPT,
             messages=self.conversation_history,
         )
@@ -78,11 +116,56 @@ class AIBrain:
         assistant_text = response.content[0].text
         self.conversation_history.append({"role": "assistant", "content": assistant_text})
 
-        # Keep conversation history manageable (last 20 turns)
-        if len(self.conversation_history) > 40:
-            self.conversation_history = self.conversation_history[-20:]
+        # Keep history manageable: trim to last 10 exchanges but strip
+        # images from older messages (they're expensive tokens).
+        if len(self.conversation_history) > 20:
+            trimmed = []
+            keep_recent = self.conversation_history[-10:]
+            older = self.conversation_history[:-10]
+            for msg in older:
+                if msg["role"] == "user" and isinstance(msg["content"], list):
+                    # Keep only text blocks, drop image blocks
+                    text_only = [b for b in msg["content"] if b.get("type") != "image"]
+                    if text_only:
+                        trimmed.append({"role": "user", "content": text_only})
+                else:
+                    trimmed.append(msg)
+            self.conversation_history = trimmed + keep_recent
 
-        return json.loads(assistant_text)
+        return self._parse_ai_response(assistant_text)
+
+    @staticmethod
+    def _parse_ai_response(text: str) -> dict:
+        """Parse AI response JSON with multiple fallbacks."""
+        # Try direct parse
+        try:
+            return json.loads(text)
+        except json.JSONDecodeError:
+            pass
+
+        # Try extracting from markdown code fences
+        fence_match = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", text, re.DOTALL)
+        if fence_match:
+            try:
+                return json.loads(fence_match.group(1))
+            except json.JSONDecodeError:
+                pass
+
+        # Try finding first { to last }
+        first = text.find("{")
+        last = text.rfind("}")
+        if first != -1 and last > first:
+            try:
+                return json.loads(text[first:last + 1])
+            except json.JSONDecodeError:
+                pass
+
+        # All parsing failed — return a safe wait action
+        return {
+            "thinking": f"Failed to parse AI response, waiting. Raw: {text[:200]}",
+            "action": {"type": "wait", "seconds": 2},
+            "done": False,
+        }
 
     def reset(self):
         self.conversation_history = []

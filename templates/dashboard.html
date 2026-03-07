@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>iPhone AI Agent</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: #0a0a0a; color: #e6edf3; font-family: -apple-system, BlinkMacSystemFont, 'SF Pro', system-ui, sans-serif; height: 100vh; overflow: hidden; }
+
+  .container { display: flex; height: 100vh; }
+
+  /* Left panel - phone mirror */
+  .left {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background: #0a0a0a;
+    transition: flex 0.3s;
+  }
+
+  .phone-frame {
+    position: relative;
+    width: 480px;
+    max-width: 100%;
+    background: #1a1a1a;
+    border-radius: 44px;
+    padding: 14px;
+    box-shadow: 0 0 0 2px #333, 0 20px 60px rgba(0,0,0,0.6);
+  }
+
+  .phone-notch {
+    position: absolute;
+    top: 10px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 120px;
+    height: 32px;
+    background: #000;
+    border-radius: 0 0 20px 20px;
+    z-index: 2;
+  }
+
+  .phone-screen {
+    width: 100%;
+    border-radius: 32px;
+    overflow: hidden;
+    background: #000;
+    aspect-ratio: 9/19.5;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .phone-screen img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  .phone-screen .placeholder {
+    color: #333;
+    font-size: 14px;
+    text-align: center;
+    padding: 20px;
+  }
+
+  .mirror-label {
+    text-align: center;
+    margin-top: 12px;
+    font-size: 11px;
+    color: #3a3a3a;
+    letter-spacing: 0.5px;
+  }
+
+  /* Right panel */
+  .right {
+    flex: 0 0 40%;
+    display: flex;
+    flex-direction: column;
+    padding: 24px;
+    gap: 14px;
+    overflow-y: auto;
+    border-left: 1px solid #1a1a1a;
+    background: #0d0d0d;
+    transition: flex 0.3s, padding 0.3s, opacity 0.3s;
+  }
+
+  .right.collapsed {
+    flex: 0 0 0%;
+    padding: 0;
+    overflow: hidden;
+    opacity: 0;
+    border: none;
+  }
+
+  /* Toggle button */
+  .toggle-panel {
+    position: fixed;
+    top: 12px;
+    right: 12px;
+    z-index: 100;
+    background: #1e1e1e;
+    border: 1px solid #333;
+    color: #8b949e;
+    border-radius: 6px;
+    padding: 6px 12px;
+    font-size: 12px;
+    cursor: pointer;
+    font-family: inherit;
+    transition: background 0.2s;
+  }
+  .toggle-panel:hover { background: #2a2a2a; color: #e6edf3; }
+
+  .header { display: flex; align-items: center; gap: 10px; }
+  .header h1 { font-size: 18px; font-weight: 600; }
+  .status-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+  .status-dot.idle { background: #484f58; }
+  .status-dot.running { background: #3fb950; animation: pulse 1.5s infinite; }
+  .status-dot.completed { background: #3fb950; }
+  .status-dot.failed { background: #f85149; }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.4; } }
+
+  .goal-input-wrap { display: flex; gap: 8px; }
+  .goal-input-wrap input {
+    flex: 1;
+    background: #161616;
+    border: 1px solid #2a2a2a;
+    border-radius: 8px;
+    padding: 10px 14px;
+    color: #e6edf3;
+    font-size: 14px;
+    font-family: inherit;
+    outline: none;
+    transition: border-color 0.2s;
+  }
+  .goal-input-wrap input:focus { border-color: #58a6ff; }
+  .goal-input-wrap input::placeholder { color: #484f58; }
+
+  .btn {
+    border: none;
+    border-radius: 8px;
+    padding: 10px 20px;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.2s;
+    white-space: nowrap;
+  }
+  .btn-run { background: #238636; color: #fff; }
+  .btn-run:hover { background: #2ea043; }
+  .btn-run:disabled { background: #1a1a1a; color: #484f58; cursor: not-allowed; }
+  .btn-stop { background: #da3633; color: #fff; display: none; }
+  .btn-stop:hover { background: #f85149; }
+
+  .card { background: #141414; border: 1px solid #1e1e1e; border-radius: 8px; padding: 14px; }
+  .card-label { font-size: 11px; text-transform: uppercase; color: #484f58; letter-spacing: 0.5px; margin-bottom: 6px; }
+
+  .goal-text { font-size: 15px; font-weight: 500; color: #58a6ff; word-break: break-word; }
+  .step-counter { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+  .info-row { display: flex; gap: 12px; }
+  .info-row .card { flex: 1; }
+
+  .thinking-box { font-size: 13px; color: #b1bac4; line-height: 1.5; white-space: pre-wrap; max-height: 100px; overflow-y: auto; }
+  .action-box { font-family: 'SF Mono', SFMono-Regular, Consolas, monospace; font-size: 12px; color: #7ee787; word-break: break-all; }
+
+  .history { flex: 1; min-height: 0; }
+  .history-scroll { max-height: 280px; overflow-y: auto; display: flex; flex-direction: column; gap: 3px; }
+  .history-item { font-size: 11px; font-family: 'SF Mono', SFMono-Regular, Consolas, monospace; padding: 4px 8px; background: #0a0a0a; border-radius: 4px; color: #8b949e; display: flex; gap: 8px; }
+  .history-item .step-num { color: #484f58; min-width: 28px; }
+  .history-item .step-action { color: #7ee787; }
+  .history-item .step-thinking { color: #6e7681; margin-left: 8px; white-space: normal; word-break: break-word; }
+</style>
+</head>
+<body>
+
+<button class="toggle-panel" id="toggle-btn" onclick="togglePanel()">Hide Panel</button>
+
+<div class="container">
+  <div class="left">
+    <div>
+      <div class="phone-frame">
+        <div class="phone-notch"></div>
+        <div class="phone-screen">
+          <img id="screenshot" style="display:none" alt="iPhone screen">
+          <div id="no-screenshot" class="placeholder">Waiting for connection...</div>
+        </div>
+      </div>
+      <div class="mirror-label">LIVE MIRROR</div>
+    </div>
+  </div>
+  <div class="right" id="right-panel">
+    <div class="header">
+      <div class="status-dot idle" id="status-dot"></div>
+      <h1>iPhone AI Agent</h1>
+      <span id="status-label" style="font-size:12px;color:#484f58;margin-left:auto;">idle</span>
+    </div>
+
+    <div class="goal-input-wrap">
+      <input type="text" id="goal-input" placeholder="Enter a goal... e.g. Open Safari and search for weather" autocomplete="off">
+      <button class="btn btn-run" id="goal-btn" onclick="submitGoal()">Run</button>
+      <button class="btn btn-stop" id="stop-btn" onclick="stopAgent()">Stop</button>
+    </div>
+
+    <div class="card" id="goal-card" style="display:none">
+      <div class="card-label">Current Goal</div>
+      <div class="goal-text" id="goal">-</div>
+    </div>
+
+    <div class="info-row">
+      <div class="card">
+        <div class="card-label">Step</div>
+        <div class="step-counter"><span id="step">0</span> / <span id="max-steps">50</span></div>
+      </div>
+      <div class="card">
+        <div class="card-label">Last Action</div>
+        <div class="action-box" id="action">-</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-label">AI Thinking</div>
+      <div class="thinking-box" id="thinking">-</div>
+    </div>
+
+    <div class="card history">
+      <div class="card-label">Action History</div>
+      <div class="history-scroll" id="history"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+let ws;
+let currentStatus = 'idle';
+let mirrorInterval = null;
+let panelVisible = true;
+let lastImgUrl = null;
+
+function togglePanel() {
+  const panel = document.getElementById('right-panel');
+  const btn = document.getElementById('toggle-btn');
+  panelVisible = !panelVisible;
+  if (panelVisible) {
+    panel.classList.remove('collapsed');
+    btn.textContent = 'Hide Panel';
+  } else {
+    panel.classList.add('collapsed');
+    btn.textContent = 'Show Panel';
+  }
+}
+
+// Live mirror: back-to-back fetching (as fast as possible, ~3fps)
+let mirrorRunning = false;
+async function mirrorLoop() {
+  if (mirrorRunning) return;
+  mirrorRunning = true;
+  const img = document.getElementById('screenshot');
+  const noImg = document.getElementById('no-screenshot');
+  while (true) {
+    try {
+      const resp = await fetch('/api/screenshot');
+      const data = await resp.json();
+      if (data.screenshot) {
+        if (lastImgUrl) URL.revokeObjectURL(lastImgUrl);
+        const mime = data.fmt === 'jpeg' ? 'image/jpeg' : 'image/png';
+        const bytes = atob(data.screenshot);
+        const arr = new Uint8Array(bytes.length);
+        for (let i = 0; i < bytes.length; i++) arr[i] = bytes.charCodeAt(i);
+        const blob = new Blob([arr], {type: mime});
+        lastImgUrl = URL.createObjectURL(blob);
+        img.src = lastImgUrl;
+        img.style.display = 'block';
+        noImg.style.display = 'none';
+      }
+    } catch(e) {
+      await new Promise(r => setTimeout(r, 500));
+    }
+  }
+}
+function startMirror() { mirrorLoop(); }
+
+function submitGoal() {
+  const input = document.getElementById('goal-input');
+  const goal = input.value.trim();
+  if (!goal || currentStatus === 'running') return;
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify({type: 'goal', goal: goal}));
+    input.value = '';
+  }
+}
+
+function stopAgent() {
+  fetch('/api/stop', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'})
+    .then(r => r.json())
+    .then(d => console.log('Stop:', d));
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  document.getElementById('goal-input').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') submitGoal();
+  });
+  startMirror();
+});
+
+function applyState(d) {
+    currentStatus = d.status || 'idle';
+    const dot = document.getElementById('status-dot');
+    dot.className = 'status-dot ' + currentStatus;
+    document.getElementById('status-label').textContent = currentStatus;
+
+    const runBtn = document.getElementById('goal-btn');
+    const stopBtn = document.getElementById('stop-btn');
+    const input = document.getElementById('goal-input');
+    if (currentStatus === 'running') {
+      runBtn.style.display = 'none';
+      stopBtn.style.display = 'block';
+      input.disabled = true;
+      input.placeholder = 'Agent is running...';
+    } else {
+      runBtn.style.display = 'block';
+      stopBtn.style.display = 'none';
+      input.disabled = false;
+      input.placeholder = 'Enter a goal... e.g. Open Safari and search for weather';
+    }
+
+    const goalCard = document.getElementById('goal-card');
+    if (d.goal) {
+      document.getElementById('goal').textContent = d.goal;
+      goalCard.style.display = 'block';
+    } else {
+      goalCard.style.display = 'none';
+    }
+
+    document.getElementById('step').textContent = d.step || 0;
+    document.getElementById('max-steps').textContent = d.max_steps || 50;
+
+    if (d.thinking) document.getElementById('thinking').textContent = d.thinking;
+    if (d.action && Object.keys(d.action).length > 0) {
+      document.getElementById('action').textContent = JSON.stringify(d.action);
+    }
+
+    if (d.last_actions && d.last_actions.length > 0) {
+      const hist = document.getElementById('history');
+      hist.innerHTML = '';
+      d.last_actions.forEach((item) => {
+        const div = document.createElement('div');
+        div.className = 'history-item';
+        const think = item.thinking ? item.thinking.substring(0, 120) : '';
+        div.innerHTML = `<span class="step-num">#${item.step}</span><span class="step-action">${JSON.stringify(item.action)}</span><span class="step-thinking">${think}</span>`;
+        hist.appendChild(div);
+      });
+      hist.scrollTop = hist.scrollHeight;
+    }
+}
+
+// Poll /api/status as fallback every 1.5s (catches updates WebSocket misses)
+setInterval(async () => {
+  try {
+    const resp = await fetch('/api/status');
+    const d = await resp.json();
+    applyState(d);
+  } catch(e) {}
+}, 1500);
+
+function connect() {
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  ws = new WebSocket(`${proto}//${location.host}/ws`);
+
+  ws.onmessage = (event) => {
+    const d = JSON.parse(event.data);
+    applyState(d);
+  };
+
+  ws.onclose = () => { setTimeout(connect, 2000); };
+  ws.onerror = () => { ws.close(); };
+}
+connect();
+</script>
+</body>
+</html>

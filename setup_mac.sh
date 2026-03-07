@@ -16,6 +16,10 @@ if ! xcode-select -p &>/dev/null; then
     exit 1
 fi
 
+# Check Xcode version
+XCODE_VERSION=$(xcodebuild -version 2>/dev/null | head -1 | awk '{print $2}')
+echo "Xcode version: $XCODE_VERSION"
+
 # Check for Python 3
 if ! command -v python3 &>/dev/null; then
     echo "Installing Python 3 via Homebrew..."
@@ -44,13 +48,26 @@ fi
 echo ""
 echo "=== Setup Complete ==="
 echo ""
-echo "Next steps:"
+echo "=== Prerequisites ==="
+echo "  - Enable Developer Mode on your iPhone:"
+echo "    Settings > Privacy & Security > Developer Mode > ON"
+echo "    (Requires restart)"
+echo ""
+echo "=== WebDriverAgent Setup ==="
 echo "  1. Connect your iPhone via USB"
 echo "  2. Open WebDriverAgent/WebDriverAgent.xcodeproj in Xcode"
 echo "  3. Select your iPhone as the build target"
-echo "  4. Under Signing & Capabilities, set your Apple ID as the team"
+echo "  4. Under Signing & Capabilities, set your team (Apple Developer account)"
 echo "  5. Build and run the WebDriverAgentRunner scheme (Cmd+U)"
-echo "  6. Note the IP:port printed in Xcode console (e.g. http://192.168.1.X:8100)"
-echo "  7. Export your Anthropic API key: export ANTHROPIC_API_KEY=sk-ant-..."
-echo "  8. Run: python3 main.py --wda-url http://<IPHONE_IP>:8100"
+echo ""
+echo "=== USB Tunnel (recommended for iOS 17+) ==="
+echo "  Instead of using the iPhone's Wi-Fi IP, use a USB tunnel:"
+echo "    sudo pymobiledevice3 remote start-tunnel"
+echo "  This forwards WDA to localhost, no Wi-Fi needed."
+echo "  Or use the helper: python tunnel.py"
+echo ""
+echo "=== Running ==="
+echo "  1. Export your API key: export ANTHROPIC_API_KEY=sk-ant-..."
+echo "  2. Run: python main.py --wda-url http://localhost:8100"
+echo "  3. Open http://localhost:8080 in your browser to watch the agent"
 echo ""
