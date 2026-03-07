@@ -84,22 +84,112 @@ This creates a virtual environment and installs all dependencies.
 
 ### 3. Set Up WebDriverAgent (the iPhone bridge)
 
-This is a one-time Xcode setup that installs a small helper app on your iPhone.
+WebDriverAgent (WDA) is a small test app that runs on your iPhone and acts as the bridge between your Mac and the phone. This is the most important step — if WDA isn't running, nothing works.
+
+#### 3a. Open the project in Xcode
 
 ```bash
 open WebDriverAgent/WebDriverAgent.xcodeproj
 ```
 
-In Xcode:
+If you don't see a `WebDriverAgent` folder, the setup script may not have cloned it. Run:
+```bash
+git clone https://github.com/appium/WebDriverAgent.git
+```
 
-1. **Top bar:** Select **WebDriverAgentRunner** from the scheme dropdown
-2. **Top bar:** Select **your iPhone** as the target device (NOT "Mac Catalyst" or "My Mac")
-3. **Left sidebar:** Click on **WebDriverAgentRunner** > **Signing & Capabilities**
-4. **Team:** Select your Apple Developer account
-5. If there's a bundle ID error, change it to something unique like `com.yourname.WDA`
-6. Press **Cmd + U** to build and run
+#### 3b. Configure signing
 
-You should see **"Test Suite 'All tests' started"** in the Xcode console. Leave Xcode running.
+1. In the **left sidebar**, click on the **WebDriverAgent** project (blue icon at the top)
+2. Under **TARGETS**, select **WebDriverAgentRunner**
+3. Click the **Signing & Capabilities** tab
+4. Check **Automatically manage signing**
+5. **Team:** Select your Apple Developer account from the dropdown
+6. If you see a **bundle identifier error** (red text), change the Bundle Identifier to something unique like `com.yourname.WebDriverAgentRunner`
+7. **Repeat for all targets** — also sign **WebDriverAgentLib** and **IntegrationApp** the same way (same team, fix bundle IDs if needed). If you skip these, the build will fail
+
+#### 3c. Select your device
+
+1. In the **top bar**, click the scheme dropdown and select **WebDriverAgentRunner**
+2. Next to it, click the device dropdown and select **your iPhone** (NOT "Mac Catalyst", "My Mac", or any simulator)
+3. If your iPhone doesn't appear, unplug and re-plug the USB cable, then tap **Trust** on your phone
+
+#### 3d. Build and run
+
+1. Press **Cmd + U** (Product > Test) to build and deploy WDA to your iPhone
+2. **On your iPhone:** You'll get an "Untrusted Developer" popup the first time. Go to **Settings > General > VPN & Device Management** and trust your developer certificate
+3. After trusting, press **Cmd + U** again in Xcode
+4. You should see **"Test Suite 'All tests' started"** in the Xcode console — this means WDA is running
+5. **Leave Xcode running.** If you close it or stop the test, WDA stops and the agent loses connection
+
+#### Common WDA Setup Issues
+
+<details>
+<summary><strong>"Failed to register bundle identifier"</strong></summary>
+
+Apple doesn't allow duplicate bundle IDs. Change the bundle identifier to something unique:
+1. Select the target (WebDriverAgentRunner) in Xcode
+2. Go to **Signing & Capabilities**
+3. Change the Bundle Identifier from `com.facebook.WebDriverAgentRunner` to `com.yourname.WDA` (use your own name)
+4. Do the same for **WebDriverAgentLib** and **IntegrationApp**
+</details>
+
+<details>
+<summary><strong>"Untrusted Developer" on iPhone</strong></summary>
+
+Your iPhone doesn't trust apps from your developer account yet:
+1. On your iPhone go to **Settings > General > VPN & Device Management**
+2. Tap your developer account / Apple ID
+3. Tap **Trust** and confirm
+4. Go back to Xcode and press **Cmd + U** again
+</details>
+
+<details>
+<summary><strong>"Unable to install WebDriverAgentRunner" or provisioning profile error</strong></summary>
+
+- Make sure **Automatically manage signing** is checked
+- Make sure you selected a valid **Team** (your Apple ID)
+- If using a **free Apple Developer account**, the provisioning profile expires every **7 days** — you'll need to re-run Cmd+U weekly to re-sign
+- Try deleting the WebDriverAgent app from your iPhone, then building again
+</details>
+
+<details>
+<summary><strong>"xcodebuild failed with exit code 65"</strong></summary>
+
+This usually means a signing or device issue:
+- Make sure your iPhone is **unlocked** while building
+- Make sure **Developer Mode** is enabled (Step 1)
+- Check that you signed **all three targets**, not just WebDriverAgentRunner
+- Try: **Product > Clean Build Folder** (Cmd + Shift + K), then **Cmd + U** again
+</details>
+
+<details>
+<summary><strong>Xcode doesn't see my iPhone</strong></summary>
+
+- Unplug and re-plug the USB cable
+- Tap **Trust This Computer** on your iPhone if prompted
+- Make sure you're using a **data cable**, not a charge-only cable (cheap cables often don't carry data)
+- Try a different USB port
+- Restart Xcode
+- Check: `pymobiledevice3 usbmux list` — if this doesn't show your device, the issue is the cable or USB connection, not Xcode
+</details>
+
+<details>
+<summary><strong>WDA crashes or stops after a few minutes</strong></summary>
+
+- Keep your iPhone **unlocked** and disable auto-lock: **Settings > Display & Brightness > Auto-Lock > Never**
+- Make sure you're running the **Test** (Cmd+U), not the regular Run (Cmd+R). WDA must run as a test
+- If using a free developer account, the app might have expired — re-build with Cmd+U
+- Check Xcode console for errors — if it says "lost connection to device", try a different cable
+</details>
+
+<details>
+<summary><strong>WDA built successfully but curl http://localhost:8100/status returns nothing</strong></summary>
+
+WDA is running on the phone, but your Mac can't reach it yet. You need the tunnel + port forward from Step 4. WDA alone isn't enough — you need all three pieces:
+1. WDA running on iPhone (Xcode Cmd+U)
+2. Tunnel running (`sudo pymobiledevice3 remote start-tunnel`)
+3. Port forward running (`pymobiledevice3 usbmux forward 8100 8100`)
+</details>
 
 ---
 
@@ -319,28 +409,55 @@ Under the hood:
 <details>
 <summary><strong>"Connection refused" on port 8100</strong></summary>
 
-The connection between your Mac and iPhone dropped. Fix it:
+This means the chain between your Mac and iPhone is broken. All three pieces need to be running:
 
-1. In Xcode, press **Cmd+U** again to restart WebDriverAgent
-2. Re-run the tunnel: `sudo pymobiledevice3 remote start-tunnel`
-3. Re-run port forward: `pymobiledevice3 usbmux forward 8100 8100`
+1. **Check WDA:** Look at Xcode — is the test still running? If not, press **Cmd+U** to restart
+2. **Check the tunnel:** In your tunnel terminal, is it still showing "tunnel created"? If not, re-run: `sudo pymobiledevice3 remote start-tunnel`
+3. **Check port forward:** Re-run: `pymobiledevice3 usbmux forward 8100 8100`
+4. **Verify:** `curl http://localhost:8100/status` — if you get JSON back, you're good
+
+The most common cause is the phone went to sleep and killed WDA. Disable auto-lock on your iPhone.
 </details>
 
 <details>
 <summary><strong>"Device not found"</strong></summary>
 
 1. Unplug and re-plug your iPhone
-2. Tap **Trust** on your phone if it asks
+2. Tap **Trust This Computer** on your phone if it asks
 3. Verify with: `pymobiledevice3 usbmux list` — should show your device
+4. If it still doesn't show, try a **different USB cable** — cheap cables are often charge-only and don't transfer data
+5. Try a different USB port on your Mac
+6. Restart your iPhone and reconnect
 </details>
 
 <details>
 <summary><strong>Xcode build fails</strong></summary>
 
-- Make sure you selected **your iPhone** as the target, not "Mac Catalyst"
-- Set your Apple Developer team in Signing & Capabilities
-- If bundle ID conflicts, change it to something unique
+- Make sure you selected **your iPhone** as the target device, not "Mac Catalyst" or a simulator
+- Make sure you signed **all three targets** (WebDriverAgentRunner, WebDriverAgentLib, IntegrationApp) — see Step 3b
+- If bundle ID conflicts, change it to something unique like `com.yourname.WDA`
 - Make sure Developer Mode is enabled on your iPhone (Step 1)
+- Try **Product > Clean Build Folder** (Cmd + Shift + K) then rebuild
+- Make sure Xcode is up to date — older versions may not support your iPhone's iOS version
+</details>
+
+<details>
+<summary><strong>"Could not launch WebDriverAgentRunner" or app crashes on launch</strong></summary>
+
+- On your iPhone, go to **Settings > General > VPN & Device Management** and trust your developer certificate
+- If the WDA app was previously installed, delete it from your iPhone and rebuild from Xcode
+- Make sure your iPhone has enough storage (WDA is tiny but iOS won't install anything if storage is critically low)
+- If on a free developer account, your signing might have expired (7 day limit) — just press Cmd+U again to re-sign
+</details>
+
+<details>
+<summary><strong>pymobiledevice3 errors or "No device found" in tunnel</strong></summary>
+
+- Make sure `pymobiledevice3` is installed: `pip install pymobiledevice3`
+- On macOS Sonoma+, you may need to run the tunnel with `sudo` due to new security restrictions
+- If you get a "RemoteXPC" error, try updating pymobiledevice3: `pip install --upgrade pymobiledevice3`
+- If the tunnel worked before but stopped, kill any old tunnel processes: `sudo killall pymobiledevice3` and start fresh
+- Make sure no other program (like Appium or another automation tool) is also trying to use port 8100
 </details>
 
 <details>
@@ -349,6 +466,7 @@ The connection between your Mac and iPhone dropped. Fix it:
 - Try being more specific: "Open the Settings app and go to Wi-Fi" vs just "turn on wifi"
 - Use `--save-screenshots` to see what the AI sees at each step
 - The agent auto-detects stuck loops and tries different approaches
+- If an app requires login, log in manually first, then let the agent take over
 </details>
 
 <details>
@@ -357,6 +475,30 @@ The connection between your Mac and iPhone dropped. Fix it:
 - Keep your iPhone **unlocked** while the agent runs
 - Disable auto-lock: **Settings > Display & Brightness > Auto-Lock > Never**
 - Use `run.sh` which auto-starts the port forward
+- If it keeps dying, your USB cable might be flaky — try a higher quality cable
+- Some USB hubs cause intermittent disconnects — plug directly into your Mac
+</details>
+
+<details>
+<summary><strong>WDA works but agent can't take screenshots</strong></summary>
+
+- Make sure `curl http://localhost:8100/screenshot` returns data (not an error)
+- If the screenshot endpoint returns an error, restart WDA: stop the test in Xcode, then press Cmd+U again
+- Check that your iPhone screen is **on and unlocked** — WDA can't screenshot a locked phone
+- If you recently updated iOS, you may need to rebuild WDA in Xcode to match the new iOS version
+</details>
+
+<details>
+<summary><strong>Everything was working but stopped after reboot / cable unplug</strong></summary>
+
+You need to restart all three pieces in order:
+1. Open Xcode and press **Cmd+U** to start WDA on the phone
+2. In a terminal: `sudo pymobiledevice3 remote start-tunnel`
+3. In another terminal: `pymobiledevice3 usbmux forward 8100 8100`
+4. Verify: `curl http://localhost:8100/status`
+5. Then run the agent: `python3 main.py`
+
+If using a free Apple Developer account and it's been more than 7 days, you'll also need to re-sign WDA (Xcode will do this automatically when you press Cmd+U).
 </details>
 
 ---
