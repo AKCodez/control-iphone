@@ -381,6 +381,26 @@ control-iphone/
 
 ---
 
+## Support the Project
+
+This project is **100% free** and open source. I don't charge a dime — I build this because I genuinely love creating cool stuff and seeing people use it. No paywalls, no premium tiers, no "buy me a coffee to unlock features." Just pure, uncut automation for everyone.
+
+If this project saved you time, made you laugh at Tinder verdicts, or just blew your mind a little — consider dropping a donation. Every dollar keeps the lights on and the code flowing.
+
+<p align="center">
+  <a href="https://paypal.me/ariacodez">
+    <img src="https://img.shields.io/badge/Donate-PayPal-blue?style=for-the-badge&logo=paypal" alt="Donate via PayPal" />
+  </a>
+</p>
+
+<p align="center">
+  <strong>👉 <a href="https://paypal.me/ariacodez">paypal.me/ariacodez</a> 👈</strong>
+  <br />
+  <em>Built with love for the fans. Your support means the world. 🤘</em>
+</p>
+
+---
+
 ## License
 
 MIT
